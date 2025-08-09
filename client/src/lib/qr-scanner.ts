@@ -9,6 +9,7 @@ export class QRScanner {
   private codeReader: BrowserQRCodeReader;
   private videoElement: HTMLVideoElement | null = null;
   private isScanning = false;
+  private scanningControl: any = null;
 
   constructor() {
     this.codeReader = new BrowserQRCodeReader();
@@ -23,52 +24,25 @@ export class QRScanner {
       this.videoElement = videoElement;
       this.isScanning = true;
 
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { 
-          facingMode: 'environment',
-          width: { ideal: 1280 },
-          height: { ideal: 720 }
+      // Start decoding from video device
+      this.scanningControl = await this.codeReader.decodeFromVideoDevice(
+        undefined,
+        videoElement,
+        (result, error) => {
+          if (result) {
+            onResult({
+              text: result.getText(),
+              timestamp: Date.now()
+            });
+            // Stop scanning after successful result
+            this.stopScanning();
+          }
+          // Ignore errors to continue scanning
         }
-      });
-
-      videoElement.srcObject = stream;
-      videoElement.play();
-
-      // Start scanning
-      this.scanFromVideo(videoElement, onResult, onError);
+      );
     } catch (error) {
       onError(new Error('无法访问摄像头，请检查权限设置'));
     }
-  }
-
-  private async scanFromVideo(
-    videoElement: HTMLVideoElement,
-    onResult: (result: QRScanResult) => void,
-    onError: (error: Error) => void
-  ): Promise<void> {
-    const scanFrame = async () => {
-      if (!this.isScanning) return;
-
-      try {
-        const result = await this.codeReader.decodeFromVideoDevice(undefined, videoElement);
-        if (result) {
-          onResult({
-            text: result.getText(),
-            timestamp: Date.now()
-          });
-          return; // Stop scanning on successful result
-        }
-      } catch (error) {
-        // Continue scanning if no QR code found
-      }
-
-      // Continue scanning
-      if (this.isScanning) {
-        setTimeout(scanFrame, 100);
-      }
-    };
-
-    scanFrame();
   }
 
   async scanFromFile(
@@ -107,6 +81,11 @@ export class QRScanner {
 
   stopScanning(): void {
     this.isScanning = false;
+    
+    if (this.scanningControl) {
+      this.scanningControl.stop();
+      this.scanningControl = null;
+    }
     
     if (this.videoElement?.srcObject) {
       const stream = this.videoElement.srcObject as MediaStream;
